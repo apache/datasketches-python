@@ -220,15 +220,10 @@ auto vector_of_kll_sketches<T, C>::get_indices(Array1D<int>& isk) const -> Array
   size_t num_input = input.shape(0);
   Array1D<uint32_t> output;
 
-  if (num_input == 1) {
-    if (input(0) == -1) {
-      output = make_ndarray<uint32_t>(d_);
-      for (uint32_t i = 0; i < d_; ++i) {
-        output(i) = i;
-      }
-    } else {
-      output = make_ndarray<uint32_t>(1);
-      output(0) = static_cast<uint32_t>(input(0));
+  if (num_input == 1 && input(0) == -1) { // -1 means all sketches
+    output = make_ndarray<uint32_t>(d_);
+    for (uint32_t i = 0; i < d_; ++i) {
+      output(i) = i;
     }
   } else {
     output = make_ndarray<uint32_t>(num_input);

@@ -172,5 +172,38 @@ class VectorOfKllSketchesTest(unittest.TestCase):
       # the sketches should still be empty
       self.assertTrue(np.all(kll.is_empty()))
 
+    def test_kll_sketch_indices(self):
+      d = 3
+      for sketch_type, dtype in ((vector_of_kll_floats_sketches, np.float32),
+                                 (vector_of_kll_ints_sketches, np.int32)):
+        kll = sketch_type(200, d)
+        kll.update(np.arange(1, 31, dtype=dtype).reshape(10, d))
+
+        methods = (kll.serialize,
+                   lambda isk: kll.collapse(isk).serialize(),
+                   lambda isk: kll.get_quantiles(0.5, isk),
+                   lambda isk: kll.get_ranks(15, isk),
+                   lambda isk: kll.get_pmf([10, 20], isk),
+                   lambda isk: kll.get_cdf([10, 20], isk))
+        for fn in methods:
+          # a single index gives the same result however it is passed
+          for i in range(d):
+            expected = fn([i])
+            np.testing.assert_array_equal(fn(i), expected)
+            np.testing.assert_array_equal(fn(np.array([i])), expected)
+
+          # -1 on its own means all sketches
+          expected = fn(list(range(d)))
+          for isk in (-1, [-1], np.array([-1])):
+            np.testing.assert_array_equal(fn(isk), expected)
+
+          # any other index outside [0, d) is an error, alone or in a list
+          for i in (d, 2**31 - 1, -2, -2**31):
+            for isk in (i, [i], np.array([i]), [0, i]):
+              with self.assertRaisesRegex(ValueError, "request for invalid dimensions"):
+                fn(isk)
+          with self.assertRaisesRegex(ValueError, "request for invalid dimensions"):
+            fn([0, -1])
+
 if __name__ == '__main__':
     unittest.main()
