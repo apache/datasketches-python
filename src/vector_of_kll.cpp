@@ -67,8 +67,13 @@ class vector_of_kll_sketches {
 
     // The array alternative is typed so that nanobind converts other dtypes
     // (e.g. float32 ranks, int64 indices) instead of reinterpreting the buffer.
+    // Likewise, c_contig makes nanobind copy strided inputs (e.g. a[::2]) so that
+    // the values can be read directly from data().
     template<typename V>
-    using ArrInputType = std::variant<nb::ndarray<V, nb::ndim<1>>, nb::list, V>;
+    using InputArray1D = nb::ndarray<V, nb::ndim<1>, nb::c_contig>;
+
+    template<typename V>
+    using ArrInputType = std::variant<InputArray1D<V>, nb::list, V>;
 
     // returns a single sketch combining all data in the array
     kll_sketch<T, C> collapse(ArrInputType<int>& isk) const;
@@ -196,8 +201,8 @@ auto vector_of_kll_sketches<T, C>::make_ndarray(size_t rows, size_t cols) const 
 template<typename T, typename C>
 template<typename TT>
 auto vector_of_kll_sketches<T, C>::input_to_vec(ArrInputType<TT>& input) const -> Array1D<TT> {
-  if (std::holds_alternative<nb::ndarray<TT, nb::ndim<1>>>(input)) {
-    nb::ndarray<TT, nb::ndim<1>> arr = std::get<nb::ndarray<TT, nb::ndim<1>>>(input);
+  if (std::holds_alternative<InputArray1D<TT>>(input)) {
+    InputArray1D<TT> arr = std::get<InputArray1D<TT>>(input);
     return Array1D<TT>(arr);
   } else if (std::holds_alternative<nb::list>(input)) {
     nb::list list = std::get<nb::list>(input);
@@ -270,9 +275,10 @@ void vector_of_kll_sketches<T, C>::update(nb::ndarray<T>& items, char order) {
   
   if (ndim == 1) {
     // 1D case: single value to update per sketch
-    const T* data = items.data();
+    // using a view since the values may not be contiguous, e.g. a column of a 2D array
+    auto data = items.template view<nb::ndim<1>>();
     for (uint32_t i = 0; i < d_; ++i) {
-      sketches_[i].update(data[i]);
+      sketches_[i].update(data(i));
     }
   }
   else if (ndim == 2) {

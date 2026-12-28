@@ -118,6 +118,43 @@ class VectorOfKllSketchesTest(unittest.TestCase):
       for dtype in (np.int32, np.int64):
         np.testing.assert_array_equal(kll.get_quantiles(0.5, np.array([1, 0], dtype=dtype)), expected)
 
+    def test_kll_strided_1Dupdates(self):
+      # a 1D update may be a non-contiguous view of another array
+      for sketch_type, dtype in ((vector_of_kll_floats_sketches, np.float32),
+                                 (vector_of_kll_ints_sketches, np.int32)):
+        a = np.arange(1, 13, dtype=dtype).reshape(3, 4)
+        for dat in (a[0, :3], a[:, 1], a[0, ::-1][:3], a[::-1, 2], a.ravel()[::4]):
+          kll = sketch_type(200, 3)
+          kll.update(dat)
+          np.testing.assert_array_equal(kll.get_n(), [1, 1, 1])
+          np.testing.assert_array_equal(kll.get_min_values(), dat)
+          np.testing.assert_array_equal(kll.get_max_values(), dat)
+
+    def test_kll_strided_queries(self):
+      # non-contiguous array inputs must give the same results as lists
+      for sketch_type, dtype in ((vector_of_kll_floats_sketches, np.float32),
+                                 (vector_of_kll_ints_sketches, np.int32)):
+        kll = sketch_type(200, 2)
+        kll.update(np.column_stack([np.arange(1, 101), np.arange(101, 201)]).astype(dtype))
+
+        # split points must be increasing, so the reversed view is of a decreasing array
+        values = np.array([25, 60, 120, 170], dtype=dtype)
+        for fn in (kll.get_ranks, kll.get_pmf, kll.get_cdf):
+          expected = fn(values.tolist())
+          np.testing.assert_array_equal(fn(values), expected)
+          np.testing.assert_array_equal(fn(np.repeat(values, 2)[::2]), expected)
+          np.testing.assert_array_equal(fn(values[::-1].copy()[::-1]), expected)
+
+        # known values: split points 50 and 150 from every other element
+        splits = np.array([50, 75, 150, 175], dtype=dtype)[::2]
+        np.testing.assert_allclose(kll.get_cdf(splits), [[0.5, 1, 1], [0, 0.5, 1]])
+        np.testing.assert_allclose(kll.get_pmf(splits), [[0.5, 0.5, 0], [0, 0.5, 0.5]])
+
+        ranks = np.array([0.25, 0.5, 0.75])
+        np.testing.assert_array_equal(kll.get_quantiles(ranks[::2]), kll.get_quantiles([0.25, 0.75]))
+        isk = np.array([0, 1, 1], dtype=np.int32)
+        np.testing.assert_array_equal(kll.get_quantiles(ranks, isk[::-2]), kll.get_quantiles(ranks, [1, 0]))
+
     def test_kll_2Dupdates(self):
       # 1D case tested in the first example
       # 2D case will follow same idea, but focusing on update()
