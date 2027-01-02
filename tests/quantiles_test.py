@@ -127,6 +127,41 @@ class QuantilesTest(unittest.TestCase):
         sk_bytes = quantiles.serialize()
         self.assertTrue(isinstance(quantiles_ints_sketch.deserialize(sk_bytes), quantiles_ints_sketch))
 
+    def test_quantiles_ints_sketch_array_input(self):
+        lo, hi = -2**31, 2**31 - 1
+        for dtype in [np.int8, np.int16, np.int32, np.int64, np.float32, np.float64]:
+          with self.subTest(dtype=dtype):
+            quantiles = quantiles_ints_sketch()
+            quantiles.update(np.array([-3, 0, 100], dtype=dtype))
+            self.assertEqual(quantiles.n, 3)
+            self.assertEqual(quantiles.get_min_value(), -3)
+            self.assertEqual(quantiles.get_quantile(0.5), 0)
+            self.assertEqual(quantiles.get_max_value(), 100)
+
+        # the largest and smallest values that fit, and a strided array
+        for dtype in [np.int32, np.int64, np.float64]:
+          with self.subTest(dtype=dtype):
+            quantiles = quantiles_ints_sketch()
+            quantiles.update(np.array([lo, 5, hi, 5], dtype=dtype)[::2])
+            self.assertEqual(quantiles.n, 2)
+            self.assertEqual(quantiles.get_min_value(), lo)
+            self.assertEqual(quantiles.get_max_value(), hi)
+
+        # values an int can't hold are refused and leave the sketch unchanged
+        quantiles = quantiles_ints_sketch()
+        quantiles.update(7)
+        for bad in [np.array([1, hi + 1], dtype=np.int64), np.array([1, lo - 1], dtype=np.int64),
+                    np.array([1, hi + 1], dtype=np.uint32), np.array([1, 2**64 - 1], dtype=np.uint64),
+                    np.array([1, hi + 1], dtype=np.float32), np.array([1, hi + 0.5]),
+                    np.array([1, np.nan]), np.array([1, np.inf]), np.array([1, -np.inf]),
+                    np.array([1, 3.9])]:
+          with self.subTest(bad=bad):
+            with self.assertRaises(ValueError):
+              quantiles.update(bad)
+            self.assertEqual(quantiles.n, 1)
+            self.assertEqual(quantiles.get_min_value(), 7)
+            self.assertEqual(quantiles.get_max_value(), 7)
+
     def test_quantiles_doubles_sketch(self):
       # already tested floats and ints and it's templatized, so just make sure it instantiates properly
       k = 128
