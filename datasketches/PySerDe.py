@@ -35,17 +35,19 @@ import struct
 class PyStringsSerDe(PyObjectSerDe):
   '''Implements a simple string-encoding scheme where a string is
      written as `<num_bytes> <string_contents>`, with no null termination.
-     The byte count is an unsigned 32-bit little-endian integer.
+     The contents are UTF-8, and the byte count is an unsigned 32-bit
+     little-endian integer.
      This format allows pre-allocating each string, at the cost of
      additional storage. Using this format, the serialized string consumes
-     ``4 + len(item)`` bytes.'''
+     ``4 + len(item.encode('utf-8'))`` bytes.'''
   def get_size(self, item):
-    return int(4 + len(item))
+    return int(4 + len(item.encode('utf-8')))
 
   def to_bytes(self, item: str):
     b = bytearray()
-    b.extend(len(item).to_bytes(4, 'little'))
-    b.extend(map(ord,item))
+    contents = item.encode('utf-8')
+    b.extend(len(contents).to_bytes(4, 'little'))
+    b.extend(contents)
     return bytes(b)
 
   def from_bytes(self, data: bytes, offset: int):
