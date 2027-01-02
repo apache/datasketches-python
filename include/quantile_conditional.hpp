@@ -33,6 +33,9 @@
 #include <nanobind/stl/string.h>
 #include <nanobind/ndarray.h>
 
+#include <cmath>
+#include <limits>
+
 namespace nb = nanobind;
 
 // Serialization
@@ -79,9 +82,42 @@ void add_serialization(nb::class_<SK>& clazz) {
 // * Only allowed for POD types based on numpy restriction, which
 //   is equivalent to both std::is_trivial and std::is_standard_layout.
 // * Nothing is added to types that are not PODs.
+// * Integer sketches take arrays of any other numeric dtype as doubles and check
+//   each value. A double holds every 32-bit integer exactly, and values which are
+//   out of range, NaN or infinite stay that way after conversion to double.
 // POD type
 template<typename T, typename SK, typename std::enable_if<std::is_trivial<T>::value && std::is_standard_layout<T>::value, bool>::type = 0>
 void add_vector_update(nb::class_<SK>& clazz) {
+  // This overload must come before the one below: nanobind first looks for an exact
+  // dtype match, so arrays of T still go there, and then converts for the first fit.
+  if constexpr (std::is_integral<T>::value) {
+    static_assert(std::numeric_limits<T>::digits <= std::numeric_limits<double>::digits,
+      "double must be able to hold every value of T exactly");
+    clazz.def(
+      "update",
+      [](SK& sk, nb::ndarray<double> items) {
+        if (items.ndim() != 1) {
+          throw std::invalid_argument("input data must have only one dimension. Found: "
+            + std::to_string(items.ndim()));
+        }
+        auto v = items.template view<double, nb::ndim<1>>();
+        // check everything first so that a bad value leaves the sketch unchanged
+        for (size_t i = 0; i < v.shape(0); ++i) {
+          const double x = v(i);
+          // NaN fails the range comparisons
+          if (!(x >= std::numeric_limits<T>::min() && x <= std::numeric_limits<T>::max() && x == std::trunc(x))) {
+            throw std::invalid_argument("input data must be integers in the range of the sketch. Found: "
+              + std::to_string(x) + " at index " + std::to_string(i));
+          }
+        }
+        for (size_t i = 0; i < v.shape(0); ++i) sk.update(static_cast<T>(v(i)));
+      },
+      nb::arg("array"),
+      "Updates the sketch with the values in the given array. Raises a ValueError, without changing "
+      "the sketch, if any value is not an integer or is out of range."
+    );
+  }
+
   clazz.def(
     "update",
     [](SK& sk, nb::ndarray<T> items) {
